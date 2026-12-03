@@ -6,6 +6,9 @@ Dingyi Kang and Bingzhe Li, University of Texas at Dallas
 
 **Paper:** [arXiv:2610.37826](https://arxiv.org/abs/2610.37826)
 
+[![Papers with Code: SOTA on 2WikiMultiHopQA](https://paperswithcode.co/api/v1/papers/2610.37826/leaderboard-badge.svg?eval=50709&live=1)](https://paperswithcode.co/api/v1/papers/2610.37826/leaderboard-badge-link?eval=50709)
+[![Papers with Code: SOTA on MuSiQue](https://paperswithcode.co/api/v1/papers/2610.37826/leaderboard-badge.svg?eval=50708&live=1)](https://paperswithcode.co/api/v1/papers/2610.37826/leaderboard-badge-link?eval=50708)
+
 <p align="center">
   <img src="assets/overview.png" alt="Overview of DeFT-RAG" width="100%">
 </p>
