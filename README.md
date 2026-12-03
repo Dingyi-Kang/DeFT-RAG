@@ -10,6 +10,15 @@ Dingyi Kang and Bingzhe Li, University of Texas at Dallas
 [![Papers with Code: SOTA on MuSiQue](https://paperswithcode.co/api/v1/papers/2610.37826/leaderboard-badge.svg?eval=50708&live=1)](https://paperswithcode.co/api/v1/papers/2610.37826/leaderboard-badge-link?eval=50708)
 
 <p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/tradeoff_dark.png">
+    <img src="assets/tradeoff_light.png" alt="Average accuracy against mean time per question for DeFT-RAG v2 and 14 baselines: DeFT-RAG v2 is in the top-left corner, the most accurate and the fastest" width="100%">
+  </picture>
+</p>
+
+*DeFT-RAG v2 against 14 baselines, averaged over MuSiQue, 2WikiMultiHopQA and HotpotQA (1,000 questions each, same 4-bit Qwen3.6 backbone and judge for every method): 0.786 accuracy at 2.2 seconds per question, against 0.731 at 9.7 seconds for the most accurate baseline (Self-Ask). Full table [below](#deft-rag-v2-more-accurate-and-faster-december-2026).*
+
+<p align="center">
   <img src="assets/overview.png" alt="Overview of DeFT-RAG" width="100%">
 </p>
 
@@ -23,9 +32,9 @@ DeFT-RAG is a retrieval-augmented generation (RAG) framework for multi-hop quest
 2. **Fine-grained tasks outside the LLM.** A QA table, updated by rules, keeps track of what is known, and a lightweight fine-tuned decision model (DM) makes the decisions: which retrieved passages are relevant, whether a question's passages contain everything needed to answer it, how many hops the question needs (estimated from the question alone), and whether the QA pairs found are enough. A question is answered directly when its passages are sufficient and it needs at most two hops. The LLM only writes sub-questions and answers questions, each from a short input.
 3. **QA cache.** Because a self-contained sub-question has the same meaning whichever question it was written for, its answer is cached and reused when a later question asks a sub-question with the same meaning, which saves retrieval and LLM calls.
 
-## DeFT-RAG v3: more accurate and faster (December 2026)
+## DeFT-RAG v2: more accurate and faster (December 2026)
 
-DeFT-RAG v3 is the default code on `main`. It keeps the method of the paper and makes it faster with four changes:
+DeFT-RAG v2 is the default code on `main`. It keeps the method of the paper and makes it faster with four changes:
 
 - **Single-pass decision model.** One request to the DM judges all retrieved passages of a step at once (each passage's yes/no is read at its own position in one prompt), instead of one prompt per passage. This needs the new DM, [Dingy-Kang/DeFT-RAG-DM-4B-single](https://huggingface.co/Dingy-Kang/DeFT-RAG-DM-4B-single), fine-tuned on that format, and its server in `dm_serving/`.
 - **Top-20 retrieval.** Every step retrieves and judges 20 passages instead of 10 (still one DM request); the passage filter rules are unchanged.
@@ -52,11 +61,11 @@ Every prompt to the LLM is unchanged. The code of the paper is kept as the git t
 | LightRAG | 0.431 | 8.42 | 0.666 | 6.47 | 0.796 | 6.90 | 0.631 | 7.26 |
 | PathRAG | 0.403 | 7.80 | 0.638 | 3.75 | 0.775 | 4.23 | 0.605 | 5.26 |
 | MemGraphRAG | 0.384 | 8.81 | 0.645 | 4.49 | 0.753 | 3.33 | 0.594 | 5.54 |
-| **DeFT-RAG v3 (ours)** | **0.635** | **2.96** | **0.864** | **2.45** | **0.858** | **1.19** | **0.786** | **2.20** |
+| **DeFT-RAG v2 (ours)** | **0.635** | **2.96** | **0.864** | **2.45** | **0.858** | **1.19** | **0.786** | **2.20** |
 
-DeFT-RAG v3 is the most accurate and the fastest method on all three benchmarks. Against the most accurate baseline on each benchmark, it is 7.6 points more accurate and 5.3x faster on MuSiQue (Self-Ask; significant, exact McNemar p < 0.00001), 1.3 points more accurate and 2.6x faster on 2WikiMultiHopQA (LogicRAG; p = 0.23), and 1.7 points more accurate and 6.5x faster on HotpotQA (Hi-Q; p = 0.13). It is faster because its LLM calls are short (13-45 output tokens per question in total, against 73-2,341 for the baselines) and each step makes one DM request.
+DeFT-RAG v2 is the most accurate and the fastest method on all three benchmarks. Against the most accurate baseline on each benchmark, it is 7.6 points more accurate and 5.3x faster on MuSiQue (Self-Ask; significant, exact McNemar p < 0.00001), 1.3 points more accurate and 2.6x faster on 2WikiMultiHopQA (LogicRAG; p = 0.23), and 1.7 points more accurate and 6.5x faster on HotpotQA (Hi-Q; p = 0.13). It is faster because its LLM calls are short (13-45 output tokens per question in total, against 73-2,341 for the baselines) and each step makes one DM request.
 
-Notes on the setup: DeFT-RAG v3, Self-Ask and LogicRAG answered with the model split 4/36 layers over two GPUs; the graph-based methods (RAG + rerank, G3RAG, LinearRAG, HippoRAG 2, MemGraphRAG, LightRAG, PathRAG) with 10/30, which is as fast per call; IRCoT, Hi-Q, no retrieval, vanilla RAG and HippoRAG with 2/38, which adds about 0.1 s per LLM call (1-6% of their time). LightRAG and PathRAG use a 98,304-token context so that none of their prompts is cut; every other method uses 16,384. LinearRAG's and MemGraphRAG's times are their run's total time divided by the number of questions, since they record no time per question.
+Notes on the setup: DeFT-RAG v2, Self-Ask and LogicRAG answered with the model split 4/36 layers over two GPUs; the graph-based methods (RAG + rerank, G3RAG, LinearRAG, HippoRAG 2, MemGraphRAG, LightRAG, PathRAG) with 10/30, which is as fast per call; IRCoT, Hi-Q, no retrieval, vanilla RAG and HippoRAG with 2/38, which adds about 0.1 s per LLM call (1-6% of their time). LightRAG and PathRAG use a 98,304-token context so that none of their prompts is cut; every other method uses 16,384. LinearRAG's and MemGraphRAG's times are their run's total time divided by the number of questions, since they record no time per question.
 
 ## Results in the paper (arXiv v1)
 
@@ -115,14 +124,14 @@ deftrag/
   to_bench.py        converts a run to the grading format
   grade.py           LLM-judged accuracy (the paper's judge prompt and settings)
   em_f1.py           exact match and token F1
-dm_serving/          the decision-model server used by v3 (single-pass relevance; CC BY-NC 4.0, see dm_serving/NOTICE)
+dm_serving/          the decision-model server used by v2 (single-pass relevance; CC BY-NC 4.0, see dm_serving/NOTICE)
 decision_model/      builds the fine-tuning data of the decision model (training splits only) and fine-tunes the
                      single-pass model (finetune_sp.py, calibrate_sp.py)
 serving/             optional vLLM 0.32.0 patch for the warm-up switch (DEFTRAG_SPEED=...,warmup); not needed
 assets/              the overview figure
 ```
 
-All prompts are in `deftrag/loop.py` and are exactly the strings used for the results in the paper (they are also listed in its appendix); v3 changes none of them except that the gate's sufficiency question names `p1` through `p20` instead of `p10`. The prompts call the QA pairs "facts".
+All prompts are in `deftrag/loop.py` and are exactly the strings used for the results in the paper (they are also listed in its appendix); v2 changes none of them except that the gate's sufficiency question names `p1` through `p20` instead of `p10`. The prompts call the QA pairs "facts".
 
 ## Reproducing the results
 
@@ -149,7 +158,7 @@ The question files have the same ids, question text, gold answers and order as i
 
 ### 3. The decision model
 
-**v3 (default).** The single-pass decision model is on Hugging Face: [Dingy-Kang/DeFT-RAG-DM-4B-single](https://huggingface.co/Dingy-Kang/DeFT-RAG-DM-4B-single). It is served by `dm_serving/server_fast.py`, which uses the model code of the StartLux-Decision release:
+**v2 (default).** The single-pass decision model is on Hugging Face: [Dingy-Kang/DeFT-RAG-DM-4B-single](https://huggingface.co/Dingy-Kang/DeFT-RAG-DM-4B-single). It is served by `dm_serving/server_fast.py`, which uses the model code of the StartLux-Decision release:
 
 ```bash
 huggingface-cli download startlux-models/StartLux-Decision-4B --local-dir StartLux-Decision-4B   # the model code
@@ -179,7 +188,7 @@ DeFT-RAG reaches it at `http://localhost:8090/v1/systemone` with the request for
 Any OpenAI-compatible chat-completions endpoint, at temperature 0.
 
 ```bash
-# Qwen3.6-35B-A3B, 4-bit, on vLLM (the v3 results above; two 24 GB GPUs, reasoning off)
+# Qwen3.6-35B-A3B, 4-bit, on vLLM (the v2 results above; two 24 GB GPUs, reasoning off)
 VLLM_PP_LAYER_PARTITION=4,36 vllm serve cyankiwi/Qwen3.6-35B-A3B-AWQ-4bit --served-model-name qwen3.6-awq \
     --port 8101 --pipeline-parallel-size 2 --kv-cache-memory-bytes 1610612736 --language-model-only \
     --max-model-len 16384 --max-num-seqs 1 --enable-prefix-caching \
@@ -204,7 +213,7 @@ python deftrag/run_eval.py 2wikimultihopqa questions/2wikimultihopqa.json runs/2
 python deftrag/run_eval.py hotpotqa        questions/hotpotqa.json        runs/hotpotqa.jsonl
 ```
 
-This runs v3. For the loop of the paper, set `DEFTRAG_SPEED=""` (and serve the paper's decision model; `git checkout arxiv-v1` gives the exact paper code). Each line of the output holds a question's answer and its full trace (sub-questions, QA pairs, decisions, calls and tokens). Runs are resumable: rerunning the same command skips finished questions. With v3 and the 4-bit Qwen3.6 server above, a question takes 1.2-3.0 seconds on average; with the paper's code and gpt-4o-mini, about 10 seconds (median), most of it in decision-model calls.
+This runs v2. For the loop of the paper, set `DEFTRAG_SPEED=""` (and serve the paper's decision model; `git checkout arxiv-v1` gives the exact paper code). Each line of the output holds a question's answer and its full trace (sub-questions, QA pairs, decisions, calls and tokens). Runs are resumable: rerunning the same command skips finished questions. With v2 and the 4-bit Qwen3.6 server above, a question takes 1.2-3.0 seconds on average; with the paper's code and gpt-4o-mini, about 10 seconds (median), most of it in decision-model calls.
 
 ### 6. Grade
 
@@ -212,7 +221,7 @@ This runs v3. For the loop of the paper, set `DEFTRAG_SPEED=""` (and serve the p
 python deftrag/to_bench.py runs/musique.jsonl runs/musique_bench.json
 python deftrag/em_f1.py runs/musique_bench.json                                   # EM and F1
 
-# Acc. The v3 results are judged by Qwen3.8-27B (4-bit AWQ) on an OpenAI-compatible server; the paper used the other
+# Acc. The v2 results are judged by Qwen3.8-27B (4-bit AWQ) on an OpenAI-compatible server; the paper used the other
 # backbone as judge: Qwen3.6 (Ollama) for gpt-4o-mini runs ...
 python deftrag/grade.py --api ollama --judge qwen3.6:35b-a3b-q8_0 --url http://localhost:11434 \
     runs/musique_bench.json runs/musique_graded.json
@@ -235,7 +244,7 @@ DEFTRAG_REUSE=1 DEFTRAG_CACHE_DIR=caches/musique python deftrag/run_eval.py musi
 
 ## Settings
 
-| Setting | v3 (default) | Paper (`DEFTRAG_SPEED=""`) |
+| Setting | v2 (default) | Paper (`DEFTRAG_SPEED=""`) |
 |---|---|---|
 | Retrieval window *w* (retry and fallback) | 20 (no retry; fallback from the gate's 20) | 10 (20) |
 | Step limit *T* | 6 | 6 |
@@ -263,7 +272,7 @@ All labels come from the gold annotations of the **training** splits of MuSiQue,
 
 The final data has 48,036 training and 7,806 development examples (these build the paper's model).
 
-**The v3 single-pass model** starts again from StartLux-Decision-4B, on the same training requests:
+**The v2 single-pass model** starts again from StartLux-Decision-4B, on the same training requests:
 
 6. Give every passage of a request a relevance label instead of a selection (`decision_model/build_all_labels.py`: the full build of steps 1-3 and the selected file of step 4), then the 2Wiki sub-question requests too (`decision_model/build_all_labels_2wiki.py`): 22,655 requests, 61,529 relevance labels, 14.8% of them yes.
 7. Train with `decision_model/finetune_sp.py` (set `SP_PKG` to the StartLux-Decision code): the relevance questions of a request become one prompt and the loss is taken at each passage's position; 1 epoch, the LoRA settings above, `--max-tokens 8192 --accum 1 --rel-yes-weight balanced` (yes and no labels carry the same total weight, one weight for the whole file, so the threshold stays 0.5), on two GPUs with `torchrun --nproc_per_node=2`.

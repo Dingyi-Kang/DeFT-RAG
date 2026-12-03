@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Training file of the single-pass decision model (DeFT-RAG v3), step 1: the selected training requests
+"""Training file of the single-pass decision model (DeFT-RAG v2), step 1: the selected training requests
 (select_rows.py), unchanged, with the relevance label of EVERY passage of a request instead of a selection.
 
 The selected file (select_rows.py) keeps a relevance label for every supporting

@@ -26,7 +26,7 @@ The prompt strings below are exactly those used for the results in the paper; do
 """
 import os, sys, json, time, re, urllib.request, urllib.error
 
-VERSION = "deftrag-v3"
+VERSION = "deftrag-v2"
 # Rules on top of the base loop, as switches (DEFTRAG_FIXES; unset = the accepted set used in the paper):
 #   hybridgate   answer directly only if sufficient >= GATE_SUFF_HYBRID, depth <= DEPTH_TAU and the question is not
 #                a composite family relation (KIN_Q); everything else goes to the loop
@@ -43,8 +43,8 @@ ACCEPTED_FIXES = ("hybridgate", "stated", "samekind", "fbfacts", "dates", "samec
 ALL_FIXES = ACCEPTED_FIXES + ("nogate", "exnote", "resolvefirst", "norelfilter")
 FIXES = frozenset(x for x in os.environ.get("DEFTRAG_FIXES", ",".join(ACCEPTED_FIXES)).split(",") if x)
 if FIXES - set(ALL_FIXES): raise SystemExit(f"unknown DEFTRAG_FIXES {sorted(FIXES - set(ALL_FIXES))}")
-# DeFT-RAG v3 (December 2026): speed switches (DEFTRAG_SPEED). The default is v3 = noretry,gatefallback,top20.
-# DEFTRAG_SPEED="" restores the loop of the arXiv paper (git tag arxiv-v1); "noretry,gatefallback" is v1 below.
+# DeFT-RAG v2 (December 2026): speed switches (DEFTRAG_SPEED). The default is v2 = noretry,gatefallback,top20.
+# DEFTRAG_SPEED="" restores the loop of the arXiv paper (git tag arxiv-v1);
 #   noretry       no top-20 retry after an empty sub-question answer: the sub-question counts as failed and the loop
 #                 moves on. In the paper runs about half the retries kept the same passages and about 1 in 9 recovered
 #                 an answer (MuSiQue 66 of 557), while each costs a 20-passage DM call (the slowest DM request).
@@ -127,9 +127,9 @@ CAP_PASSAGE = 3000
 # those 5); top-10 for the one retry after an empty answer and for the final passages fallback.
 if "norelfilter" in FIXES:
     TOP_K, WIDE_K = 5, 10
-if "top20" in SPEED:                     # v3: see the speed switch notes at the top
+if "top20" in SPEED:                     # v2: see the speed switch notes at the top
     if "norelfilter" in FIXES or "noretry" not in SPEED:
-        raise SystemExit("DEFTRAG_SPEED top20 is v3: needs noretry and no norelfilter")
+        raise SystemExit("DEFTRAG_SPEED top20 is v2: needs noretry and no norelfilter")
     TOP_K = 20
 # Which benchmark's corpus to retrieve from. Set by run_eval.py from its mode; default MuSiQue.
 DATASETS = {"musique": "musique_corpus.json", "2wikimultihopqa": "2wikimultihopqa_corpus.json",
@@ -207,7 +207,7 @@ SUFFICIENT = {"type": "noul",
     "instructions": "Do the passages `p1` through `p10` together contain all the facts needed to answer `question` -- whether stated outright or derivable by combining facts across them?",
     "criteria": {"true": "Every fact needed is present across the passages; the answer is stated or derivable by connecting them.",
                  "false": "At least one fact needed to answer is missing and would have to be found elsewhere."}}
-if "top20" in SPEED:                     # v3 only; v1/v2 keep the text above byte for byte
+if "top20" in SPEED:                     # v2 only; without top20 the text above is kept byte for byte
     SUFFICIENT = dict(SUFFICIENT, instructions=SUFFICIENT["instructions"].replace("`p10`", f"`p{TOP_K}`"))
 
 DEPTH = {"type": "score",

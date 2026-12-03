@@ -1,4 +1,4 @@
-"""[DeFT-RAG v3 copy of the StartLux-Decision release's finetune/finetune_lora_ddp.py
+"""[DeFT-RAG v2 copy of the StartLux-Decision release's finetune/finetune_lora_ddp.py
 for the single-pass relevance decisions (CC BY-NC 4.0, as the original; set SP_PKG to the StartLux-Decision code).  Differences: the relevance questions of a request (today's wording, recognised by single_pass.py)
 become ONE prompt with the passage list p1: .. p10: on the reply side, and the loss is taken at the ":" of every
 passage that has a target; every other question is rendered and trained as before.  A prompt can therefore carry

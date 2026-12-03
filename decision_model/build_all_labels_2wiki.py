@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Training file of the single-pass decision model (DeFT-RAG v3), step 2: the 2Wiki sub-question requests (kind
+"""Training file of the single-pass decision model (DeFT-RAG v2), step 2: the 2Wiki sub-question requests (kind
 subq_2wiki) too. build_2wiki_loop.py wrote, per request, a label for EVERY supporting passage (the page of the triple's
 subject) and for 3 random others; so a passage it left without a label is not supporting.  Here those passages get the
 label no -- except the ones that mention the sub-question's subject (the title of the supporting passage, without a

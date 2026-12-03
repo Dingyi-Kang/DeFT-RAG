@@ -1,4 +1,4 @@
-"""[DeFT-RAG v3 copy of the StartLux-Decision release's finetune/calibrate.py for the single-pass relevance test: the
+"""[DeFT-RAG v2 copy of the StartLux-Decision release's finetune/calibrate.py for the single-pass relevance test: the
 relevance decisions of a request are read from the single-pass prompt (single_pass.py), as the model was trained;
 every other question as before.
 --rel-weights RUN/rel_weights.json (written by finetune_sp.py --rel-yes-weight): the relevance decisions enter the
