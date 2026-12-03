@@ -10,10 +10,7 @@ Dingyi Kang and Bingzhe Li, University of Texas at Dallas
 [![Papers with Code: SOTA on MuSiQue](https://paperswithcode.co/api/v1/papers/2610.37826/leaderboard-badge.svg?eval=50708&live=1)](https://paperswithcode.co/api/v1/papers/2610.37826/leaderboard-badge-link?eval=50708)
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/tradeoff_dark.png">
-    <img src="assets/tradeoff_light.png" alt="Average accuracy against mean time per question for DeFT-RAG v2 and 14 baselines: DeFT-RAG v2 is in the top-left corner, the most accurate and the fastest" width="100%">
-  </picture>
+  <img src="assets/tradeoff_light.png" alt="Average accuracy against mean time per question for DeFT-RAG v2 and 14 baselines: DeFT-RAG v2 is in the top-left corner, the most accurate and the fastest" width="100%">
 </p>
 
 *DeFT-RAG v2 against 14 baselines, averaged over MuSiQue, 2WikiMultiHopQA and HotpotQA (1,000 questions each, same 4-bit Qwen3.6 backbone and judge for every method): 0.786 accuracy at 2.2 seconds per question, against 0.731 at 9.7 seconds for the most accurate baseline (Self-Ask). Full table [below](#deft-rag-v2-more-accurate-and-faster-december-2026).*

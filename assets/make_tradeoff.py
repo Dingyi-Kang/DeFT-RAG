@@ -1,4 +1,4 @@
-"""Draws assets/tradeoff_{light,dark}.png: average accuracy against mean time per question for every method of the
+"""Draws assets/tradeoff_light.png (the dark theme is kept but not drawn): average accuracy against mean time per question for every method of the
 README's v2 table (1,000 questions per benchmark; average over MuSiQue, 2WikiMultiHopQA and HotpotQA).
 usage: python assets/make_tradeoff.py"""
 import os
@@ -77,5 +77,5 @@ def draw(mode):
     fig.savefig(out, facecolor=t["bg"]); plt.close(fig); print(out)
 
 
-for m in ("light", "dark"):
+for m in ("light",):          # one chart for every reader (white background)
     draw(m)
