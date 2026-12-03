@@ -26,7 +26,7 @@ The prompt strings below are exactly those used for the results in the paper; do
 """
 import os, sys, json, time, re, urllib.request, urllib.error
 
-VERSION = "deftrag"
+VERSION = "deftrag-v3"
 # Rules on top of the base loop, as switches (DEFTRAG_FIXES; unset = the accepted set used in the paper):
 #   hybridgate   answer directly only if sufficient >= GATE_SUFF_HYBRID, depth <= DEPTH_TAU and the question is not
 #                a composite family relation (KIN_Q); everything else goes to the loop
@@ -43,6 +43,36 @@ ACCEPTED_FIXES = ("hybridgate", "stated", "samekind", "fbfacts", "dates", "samec
 ALL_FIXES = ACCEPTED_FIXES + ("nogate", "exnote", "resolvefirst", "norelfilter")
 FIXES = frozenset(x for x in os.environ.get("DEFTRAG_FIXES", ",".join(ACCEPTED_FIXES)).split(",") if x)
 if FIXES - set(ALL_FIXES): raise SystemExit(f"unknown DEFTRAG_FIXES {sorted(FIXES - set(ALL_FIXES))}")
+# DeFT-RAG v3 (December 2026): speed switches (DEFTRAG_SPEED). The default is v3 = noretry,gatefallback,top20.
+# DEFTRAG_SPEED="" restores the loop of the arXiv paper (git tag arxiv-v1); "noretry,gatefallback" is v1 below.
+#   noretry       no top-20 retry after an empty sub-question answer: the sub-question counts as failed and the loop
+#                 moves on. In the paper runs about half the retries kept the same passages and about 1 in 9 recovered
+#                 an answer (MuSiQue 66 of 557), while each costs a 20-passage DM call (the slowest DM request).
+#   gatefallback  the final passages fallback answers from the original question's top-k as scored by the gate
+#                 (no new DM call), instead of its top-20 scored again.
+#   top20         every top-10 becomes a top-20: the gate, the direct answer, each sub-question and the gate-scored
+#                 fallback retrieve and DM-score 20 passages (still ONE DM request each with the single-pass DM). The
+#                 gate's `sufficient` text then reads "`p1` through `p20`"; the passage filter rules are unchanged.
+#                 Needs noretry (a retry from 20 to 20 adds nothing).
+ALL_SPEED = ("noretry", "gatefallback", "top20")
+# Optional, off unless named (e.g. DEFTRAG_SPEED=noretry,gatefallback,top20,warmup):
+#   warmup        for an LLM server that keeps a reusable reading state where a marked request's prompt ends (vLLM 0.32.0
+#                 with serving/vllm032_warmup_only.patch, --prefix-match-unit 16). Before the first question the fixed
+#                 start of each main prompt (first sub-question, next sub-question, answer, final) is sent once as a
+#                 marked warm-up request; later calls of that type reuse it instead of reading their instructions
+#                 again. Every prompt is unchanged. With 4-bit Qwen3.6-35B-A3B it saved no measurable time (2.72 s vs
+#                 2.67 s per MuSiQue question), because the fixed starts are only 35-264 tokens long.
+#   header        sub-question calls send one shared header (shared_header.py) as the system message and, after it,
+#                 only the question, the facts, the notes of a retry and the task line (prompt text differs from the
+#                 paper's; not used for any reported result). Not together with "warmup".
+OPT_SPEED = ("header", "warmup")
+SPEED = frozenset(x for x in os.environ.get("DEFTRAG_SPEED", ",".join(ALL_SPEED)).split(",") if x)
+if SPEED - set(ALL_SPEED + OPT_SPEED): raise SystemExit(f"unknown DEFTRAG_SPEED {sorted(SPEED - set(ALL_SPEED + OPT_SPEED))}")
+if "header" in SPEED and not ({"stated", "samekind"} <= FIXES and not FIXES & {"exnote", "resolvefirst"}):
+    raise SystemExit("DEFTRAG_SPEED header holds the instruction text of the accepted fixes only")
+if "header" in SPEED: from shared_header import HEADER
+if {"header", "warmup"} <= SPEED: raise SystemExit("DEFTRAG_SPEED: header and warmup are two ways to reuse the instructions; name one")
+WARM_UNIT = int(os.environ.get("DEFTRAG_WARM_UNIT", "16"))   # the server's --prefix-match-unit
 # Sub-query reuse cache: OFF unless DEFTRAG_REUSE=1, which also needs DEFTRAG_CACHE_DIR.
 REUSE = os.environ.get("DEFTRAG_REUSE", "0") == "1"
 if REUSE and not os.environ.get("DEFTRAG_CACHE_DIR"):
@@ -97,6 +127,10 @@ CAP_PASSAGE = 3000
 # those 5); top-10 for the one retry after an empty answer and for the final passages fallback.
 if "norelfilter" in FIXES:
     TOP_K, WIDE_K = 5, 10
+if "top20" in SPEED:                     # v3: see the speed switch notes at the top
+    if "norelfilter" in FIXES or "noretry" not in SPEED:
+        raise SystemExit("DEFTRAG_SPEED top20 is v3: needs noretry and no norelfilter")
+    TOP_K = 20
 # Which benchmark's corpus to retrieve from. Set by run_eval.py from its mode; default MuSiQue.
 DATASETS = {"musique": "musique_corpus.json", "2wikimultihopqa": "2wikimultihopqa_corpus.json",
             "hotpotqa": "hotpotqa_corpus.json"}
@@ -173,6 +207,8 @@ SUFFICIENT = {"type": "noul",
     "instructions": "Do the passages `p1` through `p10` together contain all the facts needed to answer `question` -- whether stated outright or derivable by combining facts across them?",
     "criteria": {"true": "Every fact needed is present across the passages; the answer is stated or derivable by connecting them.",
                  "false": "At least one fact needed to answer is missing and would have to be found elsewhere."}}
+if "top20" in SPEED:                     # v3 only; v1/v2 keep the text above byte for byte
+    SUFFICIENT = dict(SUFFICIENT, instructions=SUFFICIENT["instructions"].replace("`p10`", f"`p{TOP_K}`"))
 
 DEPTH = {"type": "score",
     "instructions": "How many chained lookups does answering `question` require -- how many intermediate entities or facts must be found in sequence before reaching the final answer? Judge this from the structure of the question itself, regardless of any passages.",
@@ -246,17 +282,22 @@ def filter_passages(passages, rels):
 COUNTERS = {"llm_calls": 0, "llm_length": 0, "llm_empty": 0, "llm_filtered": 0, "dm_calls": 0,
             "cache_exact": 0, "cache_similar": 0, "cache_same_calls": 0,
             "llm_secs": 0.0, "llm_prompt_tokens": 0, "llm_completion_tokens": 0,
-            "llm_retries": 0, "llm_wait_secs": 0.0, "dm_secs": 0.0, "dm_retries": 0, "dm_wait_secs": 0.0}
+            "llm_retries": 0, "llm_wait_secs": 0.0, "dm_secs": 0.0, "dm_retries": 0, "dm_wait_secs": 0.0,
+            "llm_cached_tokens": 0, "llm_rewarms": 0, "llm_warm_secs": 0.0}
 
-def _llm(prompt, max_tokens=256):
+def _llm(prompt, max_tokens=256, system=None, kind=None):
+    """kind: the call type ("first", "next", "answer", "final") when the prompt is one of the four main templates;
+    only used by the warm-up reuse (DEFTRAG_SPEED warmup)."""
     t0 = time.time()
     try:
-        return _llm_call(prompt, max_tokens)
+        if kind in WARM: return _llm_call(prompt, max_tokens, kind=kind)
+        return _llm_call(prompt, max_tokens, system) if system else _llm_call(prompt, max_tokens)
     finally:
         COUNTERS["llm_secs"] += time.time() - t0
 
-def _llm_call(prompt, max_tokens):
-    body = {"model": LLM_MODEL, "messages": [{"role": "user", "content": prompt}],
+def _llm_call(prompt, max_tokens, system=None, kind=None):
+    body = {"model": LLM_MODEL, "messages": ([{"role": "system", "content": system}] if system else [])
+                                            + [{"role": "user", "content": prompt}],
             "temperature": 0, "max_tokens": max_tokens}
     # reasoning_effort "none" turns off Qwen's thinking mode; Azure rejects the argument (HTTP 400)
     if LLM_MODEL.startswith("qwen"): body["reasoning_effort"] = "none"
@@ -269,6 +310,8 @@ def _llm_call(prompt, max_tokens):
             u = resp.get("usage") or {}
             COUNTERS["llm_prompt_tokens"] += u.get("prompt_tokens", 0)
             COUNTERS["llm_completion_tokens"] += u.get("completion_tokens", 0)
+            cached = (u.get("prompt_tokens_details") or {}).get("cached_tokens") or 0
+            COUNTERS["llm_cached_tokens"] += cached
             break
         except urllib.error.HTTPError as e:
             msg = e.read().decode(errors="replace")
@@ -286,7 +329,48 @@ def _llm_call(prompt, max_tokens):
     if ch.get("finish_reason") == "length": COUNTERS["llm_length"] += 1
     if ch.get("finish_reason") == "content_filter": COUNTERS["llm_filtered"] += 1
     if not out: COUNTERS["llm_empty"] += 1
+    w = WARM.get(kind)
+    if w and w["missed"] < 2:        # re-warm rule: the server dropped this type's state, so send its warm-up again
+        if cached >= w["point"]: w["missed"] = 0
+        else:
+            w["missed"] += 1; COUNTERS["llm_rewarms"] += 1; _send_warm(kind)
+            if w["missed"] == 2: print(f"warm-up: {kind!r} missed its reuse point twice in a row; no more re-warms for it", flush=True)
     return out
+
+# ---------------- warm-up reuse (DEFTRAG_SPEED warmup) ----------------
+WARM = {}     # call type -> {"ids": tokens of its warm-up request, "point": tokens a later call reuses, "missed": misses in a row}
+
+def _llm_post(path, body):
+    req = urllib.request.Request(LLM_URL.split("/v1/")[0] + path, data=json.dumps(body).encode(),
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {LLM_KEY}"})
+    return json.load(urllib.request.urlopen(req, timeout=600))
+
+def _send_warm(kind):
+    """One marked request whose prompt is the fixed start of this call type; the server keeps the state at its end."""
+    t0 = time.time()
+    _llm_post("/v1/completions", {"model": LLM_MODEL, "prompt": WARM[kind]["ids"], "max_tokens": 1, "temperature": 0,
+                                  "vllm_xargs": {"save_state": 1}})
+    COUNTERS["llm_warm_secs"] += time.time() - t0
+
+def _warm_prompts(x):
+    """The four main prompts with the filler x as every piece of data, built by the functions the loop uses."""
+    return {"first": next_prompt(x, [], []), "next": next_prompt(x, [(x, x)], []),
+            "answer": ANSWER_T.format(ctx=_ctx([x]), q=x), "final": FINAL_T.format(facts=facts_text([(x, x)]), q=x)}
+
+def warm_up():
+    """Once, before the first question. The fixed start of a call type = the tokens two prompts with different data
+    share (the server tokenizes them, chat template included). The warm-up request is that start plus one more
+    token, so the server, which keeps the state at the last multiple of WARM_UNIT before the prompt's last token,
+    keeps it at the last multiple inside the fixed start."""
+    tok = lambda p: _llm_post("/tokenize", {"model": LLM_MODEL, "messages": [{"role": "user", "content": p}],
+                                            "add_generation_prompt": True})["tokens"]
+    A, B = _warm_prompts("A"), _warm_prompts("B")
+    for kind in A:
+        a, b = tok(A[kind]), tok(B[kind])
+        n = next(i for i in range(min(len(a), len(b))) if a[i] != b[i])
+        WARM[kind] = {"ids": a[:n + 1], "point": n // WARM_UNIT * WARM_UNIT, "missed": 0}
+        _send_warm(kind)
+        print(f"warm-up {kind}: fixed start {n} tokens, reuse point {WARM[kind]['point']}", flush=True)
 
 def _ctx(P):
     return "\n\n".join(f"[{i+1}] {p}" for i, p in enumerate(P))
@@ -400,6 +484,24 @@ def resolve_prompt(sq):
     return RESOLVE_T.format(sq=sq)
 _TAIL = "\n\nReply with only the next question."
 
+def header_tail(q, facts, failed, repeat_of=None):
+    """What a sub-question call sends after the shared header: the question, the facts, the notes of a retry
+    (failed sub-questions, a repeated sub-question) and, last, the line naming the task."""
+    if facts:
+        p = f"Question: {q}\nFacts found so far:\n{facts_text(facts)}"
+        if failed: p += _FAILED_FACTS.format(failed="\n".join(f"- {x}" for x in failed))
+    else:
+        p = f"Question: {q}"
+        if failed: p += _FAILED_NOFACTS.format(failed="\n".join(f"- {x}" for x in failed))
+    if repeat_of: p += _REPEAT.format(sq=repeat_of)
+    return p + f"\n\nTask: {'NEXT' if facts else 'FIRST'} QUESTION. Reply with only the next question."
+
+def ask_next(q, facts, failed, repeat_of=None):
+    """The LLM's next sub-question (raw reply)."""
+    if "header" in SPEED:
+        return _llm(header_tail(q, facts, failed, repeat_of), system=HEADER)
+    return _llm(next_prompt(q, facts, failed, repeat_of), kind="next" if facts else "first")
+
 def next_prompt(q, facts, failed, repeat_of=None):
     """Builds one of four sub-query prompts:
     SUBQ_NO_FACTS (no facts, no failed), SUBQ_FACTS (facts only),
@@ -465,7 +567,7 @@ def final_from_facts(question, pairs, fin=None):
         fin["final_work"] = _llm(reason_t.format(facts=facts_text(pairs), q=question), max_tokens=320)
         raw = _last_answer(fin["final_work"])
     else:
-        raw = _llm(final_t.format(facts=facts_text(pairs), q=question))
+        raw = _llm(final_t.format(facts=facts_text(pairs), q=question), kind=None if sc else "final")
     fin["final_answer"] = raw
     if empty(raw):                                                # ONE retry, with a changed input
         raw = _llm(retry_t.format(facts=facts_text(pairs), q=question))
@@ -511,7 +613,7 @@ def parse_sq(out, fallback):
     return line.strip().strip('"\'“”‘’').strip() or fallback
 
 def llm_answer(q, P_ids, tmpl=None):
-    return _llm((tmpl or ANSWER_T).format(ctx=_ctx(texts(P_ids)), q=q))
+    return _llm((tmpl or ANSWER_T).format(ctx=_ctx(texts(P_ids)), q=q), kind="answer" if tmpl in (None, ANSWER_T) else None)
 
 def gap_closed(question, pairs):
     a = dm({"model": DM_MODEL, "state": {"question": question, "facts": facts_text(pairs)},
@@ -533,7 +635,7 @@ def answer_sub_query(q, pre10=None, emb=None, tmpl=None):
     raw = llm_answer(q, P, tmpl)
     log = {"first_answer": raw, "max_rel10": round(max(rel10), 2), "n_kept": len(P), "retried": False}
     top20 = None
-    if empty(raw):
+    if empty(raw) and "noretry" not in SPEED:
         top20 = scored(q, WIDE_K, None, emb)
         P20 = filter_passages(*top20)
         log.update({"retried": True, "max_rel20": round(max(top20[1]), 2)})
@@ -573,7 +675,7 @@ def get_cache():
     m = _embedder()
     _v2 = {"decider": DM_MODEL, "decider_format": "v2", "REL_TAU_YN": REL_TAU_YN, "rel_prompt_yn": _rel_yn(1)} if DECIDER_FORMAT == "v2" else {}
     answer_path = json.dumps({**_v2, "ANSWER_T": ANSWER_T, "rel_prompt": _rel_q(1), "REL_TAU": REL_TAU,
-        "REL_FLOOR": REL_FLOOR, "WEAK_FLOOR": WEAK_FLOOR, "TOP_K": TOP_K, "WIDE_K": WIDE_K,
+        "REL_FLOOR": REL_FLOOR, "WEAK_FLOOR": WEAK_FLOOR, "TOP_K": TOP_K, "WIDE_K": WIDE_K, "SPEED": sorted(SPEED),
         "CAP_PASSAGE": CAP_PASSAGE, "NON_ANSWER": NON_ANSWER.pattern}, sort_keys=True)
     emb_id = hashlib.sha1(m.corpus_embeddings[0].float().numpy().round(5).tobytes()).hexdigest()[:8]
     manifest = {"corpus": CORPUS, "n_passages": len(m.corpus_list), "llm": LLM_MODEL,
@@ -620,12 +722,14 @@ def solve(question, verbose=False, qid=None, loop_only=False):
     loop_only = loop_only or "nogate" in FIXES
     trace, facts, failed = [], [], []
     original_query_top20 = None
+    original_query_top10 = None                           # "gatefallback": the gate's scored top-10 of the question
 
-    rec0 = {"step": 0, "query": question, "fixes": sorted(FIXES), "loop_only": loop_only}
+    rec0 = {"step": 0, "query": question, "fixes": sorted(FIXES), "speed": sorted(SPEED), "loop_only": loop_only}
     trace.append(rec0)
     if not loop_only:                                     # the gate (v3.0, or stricter with "hybridgate")
         ids10 = retrieve_ids(question)
         suff, depth, rel10 = trigger(question, texts(ids10))
+        original_query_top10 = (ids10, rel10)
         rec0.update({"sufficient": round(suff, 3), "depth": round(depth, 3)})
         if "hybridgate" in FIXES:
             kin = bool(KIN_Q.search(question)); rec0["kin"] = kin
@@ -653,11 +757,11 @@ def solve(question, verbose=False, qid=None, loop_only=False):
             if not re.match(r"^\W*none\b", r, re.I) and norm(r) and norm(r) not in asked:
                 resolved = r
         just_failed = None
-        SQ = resolved or parse_sq(_llm(next_prompt(question, pairs, failed)), question)
+        SQ = resolved or parse_sq(ask_next(question, pairs, failed), question)
         repeat = norm(SQ) in asked
         if repeat:                                        # ONE regeneration, with a changed input
             first = SQ
-            SQ = parse_sq(_llm(next_prompt(question, pairs, failed, repeat_of=first)), question)
+            SQ = parse_sq(ask_next(question, pairs, failed, repeat_of=first), question)
             if norm(SQ) in asked:
                 trace.append({"step": step, "SQ": SQ, "repeat": True, "repeat_of": first, "stuck": True})
                 exit_ = "stuck"
@@ -695,8 +799,11 @@ def solve(question, verbose=False, qid=None, loop_only=False):
         # Neither difference is significant on its own; both point
         # the same way, and passages only is the simpler choice. "fbfacts" adds the facts ONLY when
         # this passages answer is a non-answer (always graded wrong), so it cannot undo that.
-        P = filter_passages(*(original_query_top20 or scored(question, WIDE_K)))
-        ans = _llm(ANSWER_T.format(ctx=_ctx(texts(P)), q=question))
+        if "gatefallback" in SPEED:
+            P = filter_passages(*(original_query_top10 or scored(question, TOP_K)))
+        else:
+            P = filter_passages(*(original_query_top20 or scored(question, WIDE_K)))
+        ans = _llm(ANSWER_T.format(ctx=_ctx(texts(P)), q=question), kind="answer")
         fin.update({"route": "passages", "fallback": True, "n_passages": len(P)})
         if "fbfacts" in FIXES and empty(ans) and pairs:          # ONE retry, with the facts added
             fin["fallback_first"] = ans

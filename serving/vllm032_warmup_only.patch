@@ -1,0 +1,30 @@
+--- scheduler.py.orig	2026-11-13 18:45:11.002232078 -0600
++++ scheduler.py	2026-11-13 18:45:11.046231712 -0600
+@@ -81,6 +81,16 @@
+ logger = init_logger(__name__)
+ 
+ 
++def _wants_tail_state(request: Request) -> bool:
++    """Local change (DeFT-RAG fast, vllm032_warmup_only.patch): without an
++    internal checkpoint, saving the reusable state near the prompt end costs a
++    second forward pass.  Do that only for requests that ask for it with
++    ``vllm_xargs: {"save_state": 1}`` (warm-up requests); all other requests
++    read their prompt in one pass and only reuse saved states."""
++    sp = request.sampling_params
++    return bool(sp is not None and sp.extra_args and sp.extra_args.get("save_state"))
++
++
+ class Scheduler(SchedulerInterface):
+     def __init__(
+         self,
+@@ -520,7 +530,9 @@
+                 self.hash_block_size,
+                 self.use_eagle_block_drop,
+             )
+-            if self.mamba_partial_cache_hit and not use_internal_checkpoint
++            if self.mamba_partial_cache_hit
++            and not use_internal_checkpoint
++            and _wants_tail_state(request)
+             else 0
+         )
+         junction = request.shared_prefix_boundary

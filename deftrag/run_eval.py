@@ -44,8 +44,9 @@ if os.path.exists(OUT):
                 raise SystemExit(f"{OUT} holds results from another code version, LLM or rule set; use a new file")
             done.add(r["id"])
 print(f"dataset={DATASET} n={len(Q)} done={len(done)} code={CODE} fixes={sorted(U.FIXES)} reuse={U.REUSE} "
-      f"llm={U.LLM_MODEL}", flush=True)
+      f"llm={U.LLM_MODEL} speed={sorted(U.SPEED)}", flush=True)
 
+if "warmup" in U.SPEED: U.warm_up()      # before the first question; not part of any question's time or counters
 consec = 0
 for i, q in enumerate(Q, 1):
     if q["id"] in done: continue

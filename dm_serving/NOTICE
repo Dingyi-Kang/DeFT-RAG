@@ -1,0 +1,8 @@
+The decision-model server files in this folder (server_fast.py, render_once.py, layout_header.py, layout_single.py,
+single_pass.py) and decision_model/finetune_sp.py and decision_model/calibrate_sp.py are derived from the
+StartLux-Decision release (startlux_decision/server.py, finetune/finetune_lora.py, finetune/calibrate.py), which is
+licensed under Creative Commons Attribution-NonCommercial 4.0 International (CC BY-NC 4.0). These files are
+distributed under the same license; the changes are described at the top of each file. The rest of this repository
+is under the MIT license (LICENSE).
+
+StartLux-Decision: https://huggingface.co/collections/startlux-models/startlux-decision-6abba92b301b573fa154d493

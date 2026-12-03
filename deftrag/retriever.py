@@ -19,8 +19,17 @@ def _max_memory():
     """Per-GPU budget for device_map="auto", from FREE memory, keeping GPU_RESERVE_GIB free on every card."""
     caps = {i: f"{max(torch.cuda.mem_get_info(i)[0] / 1024 ** 3 - GPU_RESERVE_GIB, 0):.1f}GiB"
             for i in range(torch.cuda.device_count())}
-    caps["cpu"] = "16GiB"
+    if os.environ.get("NO_CPU_SPILL") != "1":     # NO_CPU_SPILL=1 (Dec 1 2026): never put any layer on the CPU
+        caps["cpu"] = "16GiB"
     return caps
+
+
+def _check_no_spill(model):
+    """With NO_CPU_SPILL=1, stop if any part of the model was placed off the GPU (slow, abnormal timing)."""
+    if os.environ.get("NO_CPU_SPILL") == "1":
+        off = {k: v for k, v in (getattr(model, "hf_device_map", None) or {}).items() if v in ("cpu", "disk")}
+        if off or any(p.device.type != "cuda" for p in model.parameters()):
+            raise RuntimeError(f"embedder not fully on the GPU (NO_CPU_SPILL=1): {list(off.items())[:5]}")
 
 
 class Embedder:
@@ -28,6 +37,7 @@ class Embedder:
         self.tokenizer = AutoTokenizer.from_pretrained(name, padding_side="left")
         if torch.cuda.is_available():
             self.model = AutoModel.from_pretrained(name, device_map="auto", max_memory=_max_memory()).eval()
+            _check_no_spill(self.model)
             self.device = next(self.model.parameters()).device
         else:
             self.model, self.device = AutoModel.from_pretrained(name).eval(), "cpu"
